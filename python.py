@@ -1,65 +1,40 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
 import subprocess
 import requests
+import time
+import os
 
-app = FastAPI()
+url = "https://media-hls.saawsedge.com/b-hls-08/3952510/3952510_240p.m3u8"
 
-FFMPEG_PATH = "ffmpeg"
+output_dir = r"C:\output4"
+os.makedirs(output_dir, exist_ok=True)
 
-
-class DownloadRequest(BaseModel):
-    url: str
-
-
-@app.post("/download")
-async def download_video(request: DownloadRequest):
-
+while True:
     try:
-        response = requests.head(
-            request.url,
-            timeout=10,
-            allow_redirects=True
-        )
+        response = requests.head(url, timeout=10)
 
-        if response.status_code not in [200, 206]:
-            raise HTTPException(
-                status_code=404,
-                detail="Stream URL not available"
-            )
+        if response.status_code == 200:
+            print("Playlist found. Starting FFmpeg...")
 
-        cmd = [
-            FFMPEG_PATH,
-            "-i", request.url,
-            "-c", "copy",
-            "-f", "mp4",
-            "-movflags", "frag_keyframe+empty_moov",
-            "pipe:1"
-        ]
+            cmd = [
+                r"C:\ffmpeg\bin\ffmpeg.exe",
+                "-i", url,
+                "-c", "copy",
+                "-f", "segment",
+                "-segment_time", "60",
+                "-reset_timestamps", "1",
+                os.path.join(output_dir, "output_%03d.mp4")
+            ]
 
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL
-        )
+            subprocess.run(cmd)
 
-        return StreamingResponse(
-            process.stdout,
-            media_type="video/mp4",
-            headers={
-                "Content-Disposition": "attachment; filename=video.mp4"
-            }
-        )
+            print("FFmpeg finished.")
+            break
 
-    except requests.exceptions.RequestException:
-        raise HTTPException(
-            status_code=404,
-            detail="Stream URL not available"
-        )
+        else:
+            print(f"Playlist not available yet. Status: {response.status_code}")
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        print(f"Check failed: {e}")
+
+    print("Retrying in 30 seconds...")
+    time.sleep(30)
